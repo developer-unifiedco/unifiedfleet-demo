@@ -1,18 +1,37 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import {
   ClipboardCheck,
+  LayoutDashboard,
+  Map,
   MapPin,
-  Monitor,
+  PackageOpen,
+  Plus,
   PackageCheck,
   ReceiptText,
-  Route,
+  Settings2,
   UserRound,
 } from "lucide-react";
-import { Dropdown, Form, Modal, optionRows } from "../components/AdminUI";
-import { themes } from "../demo";
+import {
+  Dropdown,
+  Form,
+  Modal,
+  PageHead,
+  optionRows,
+} from "../components/AdminUI";
+import {
+  ActivityButton,
+  CommandShell,
+  useCommandTheme,
+} from "../components/CommandShell";
+import RouteAtlas from "../components/RouteAtlas";
+import {
+  AppearanceSettings,
+  MapSettings,
+  OrbitSwitch,
+  Shortcuts,
+} from "../components/DashboardPreferences";
 import { LoadForm } from "../modules/Inventory";
 import {
   InvoiceDetail,
@@ -20,83 +39,80 @@ import {
   ReceiptForm,
   ReturnForm,
 } from "../modules/Sales";
-import { byId } from "../workspace";
+import {
+  activeLoads,
+  byId,
+  customerName,
+  dateLabel,
+  isSettled,
+} from "../workspace";
 import { useWorkspace } from "../useWorkspace";
 import { availableRoutes, readDraft, writeDraft } from "./fieldDay";
 import {
   AddStop,
   CloseView,
+  HandoverForm,
   SellerEmpty,
   SellView,
   StockView,
   StopView,
-  Today,
   VisitDetail,
 } from "./SellerViews";
+import SellerToday from "./SellerToday";
 import "./seller.css";
 
 const tabs = [
-  ["today", "Today", Route],
-  ["stops", "Stops", MapPin],
-  ["sell", "Sell", ReceiptText],
-  ["stock", "Stock", PackageCheck],
-  ["close", "Close day", ClipboardCheck],
+  {
+    id: "today",
+    label: "Today",
+    title: "Today on route",
+    icon: LayoutDashboard,
+  },
+  { id: "map", label: "Route map", icon: Map },
+  { id: "stops", label: "Stops", icon: MapPin },
+  { id: "sell", label: "Sell", icon: ReceiptText },
+  { id: "stock", label: "Stock", icon: PackageCheck },
+  { id: "close", label: "Close day", icon: ClipboardCheck },
 ];
-const themeOptions = Object.entries(themes).map(([value, label]) => ({
-  value,
-  label,
-}));
+const settings = { id: "settings", label: "Settings", icon: Settings2 };
 
-function SellerBrand() {
-  return (
-    <span className="brand" translate="no">
-      <Image
-        width={34}
-        height={34}
-        src="/icon.svg"
-        alt=""
-        unoptimized
-        loading="eager"
-      />
-      Unified<span>Fleet</span>
-    </span>
-  );
-}
-
-function SellerNav({ tab, go }) {
-  return (
-    <nav aria-label="Seller navigation" className="seller-nav">
-      {tabs.map(([id, label, Icon]) => (
-        <a
-          href={"#" + id}
-          key={id}
-          aria-current={id === tab ? "page" : undefined}
-          onClick={(event) => {
-            event.preventDefault();
-            go(id);
-          }}
-        >
-          <Icon size={19} aria-hidden="true" />
-          <span>{label}</span>
-        </a>
-      ))}
-    </nav>
-  );
-}
-
-function FieldDay({ db, route, tab, go, commit, announce }) {
-  const [active, setActive] = useState(null);
+function FieldDay({
+  db,
+  route,
+  tab,
+  go,
+  commit,
+  announce,
+  active,
+  setActive,
+  appearance,
+}) {
+  const [selected, setSelected] = useState(null);
   const [draft, setDraft] = useState(() => readDraft(route.id));
   const close = () => setActive(null);
-  function navigate(next) {
-    close();
-    go(next);
-  }
   function checkout(customerId) {
     setActive({ type: "invoice", customerId });
   }
-  function payment(invoiceId) {
-    setActive({ type: "payment", invoiceId });
+  function payment(invoiceId, customerId) {
+    setActive({ type: "payment", invoiceId, customerId });
+  }
+  function openVisit(id) {
+    setActive({ type: "visit", id });
+  }
+  function add() {
+    setActive({ type: "add-stop" });
+  }
+  function resume() {
+    setActive({ type: "invoice", resume: true });
+  }
+  function receive(id) {
+    setActive({ type: "load", id });
+  }
+  function damage() {
+    setActive({ type: "damage" });
+  }
+  function openHandover() {
+    setActive({ type: "handover" });
   }
   function creditReturn(invoiceId) {
     setActive({ type: "return", invoiceId });
@@ -115,40 +131,68 @@ function FieldDay({ db, route, tab, go, commit, announce }) {
     setDraft(updated);
     if (updated) {
       close();
-      go("sell");
+      if (tab !== "today") go("sell");
       announce("Draft saved on this device.");
     }
   }
   function run(operation, message) {
     try {
-      commit(operation(), message);
+      return commit(operation(), message);
     } catch (error) {
       announce(error.message);
+      return false;
     }
   }
   const visit = byId(route.visits, active?.id);
   const load = byId(db.loads, active?.id);
   const invoice = byId(db.invoices, active?.id);
-  const working = route.status === "On route";
+  const finalized =
+    isSettled(db, route.id) ||
+    db.settlements.some(
+      (row) => row.routeId === route.id && row.sellerSubmission,
+    );
+  const working = route.status === "On route" && !finalized;
+  const canHandover =
+    !finalized &&
+    route.status !== "Planned" &&
+    activeLoads(db, route.van).length === 0;
   return (
     <>
-      <div className="seller-view" key={tab}>
+      <div className="command-page seller-view" key={tab}>
         {tab === "today" && (
-          <Today
+          <SellerToday
             db={db}
             route={route}
-            go={navigate}
+            draft={draft}
             checkout={checkout}
-            openVisit={(id) => setActive({ type: "visit", id })}
+            openVisit={openVisit}
+            add={add}
+            resume={resume}
+            payment={payment}
+            receive={receive}
+            damage={damage}
+            creditReturn={creditReturn}
+            openHandover={openHandover}
             run={run}
+          />
+        )}
+        {tab === "map" && (
+          <RouteAtlas
+            settings={appearance.preferences}
+            onSettingChange={appearance.setPreference}
+            expanded
+            activeRoutes={[route]}
+            selected={selected}
+            onSelect={setSelected}
           />
         )}
         {tab === "stops" && (
           <StopView
             db={db}
             route={route}
-            openVisit={(id) => setActive({ type: "visit", id })}
-            add={() => setActive({ type: "add-stop" })}
+            openVisit={openVisit}
+            add={add}
+            commit={commit}
           />
         )}
         {tab === "sell" && (
@@ -157,7 +201,7 @@ function FieldDay({ db, route, tab, go, commit, announce }) {
             route={route}
             draft={draft}
             checkout={checkout}
-            resume={() => setActive({ type: "invoice", resume: true })}
+            resume={resume}
             discard={() => setActive({ type: "discard" })}
             payment={payment}
             creditReturn={creditReturn}
@@ -165,14 +209,11 @@ function FieldDay({ db, route, tab, go, commit, announce }) {
           />
         )}
         {tab === "stock" && (
-          <StockView
-            db={db}
-            route={route}
-            receive={(id) => setActive({ type: "load", id })}
-            damage={() => setActive({ type: "damage" })}
-          />
+          <StockView db={db} route={route} receive={receive} damage={damage} />
         )}
-        {tab === "close" && <CloseView db={db} route={route} commit={commit} />}
+        {tab === "close" && (
+          <CloseView db={db} route={route} openHandover={openHandover} />
+        )}
       </div>
       {active?.type === "visit" && visit && (
         <VisitDetail
@@ -189,7 +230,11 @@ function FieldDay({ db, route, tab, go, commit, announce }) {
       {active?.type === "add-stop" && working && (
         <AddStop db={db} route={route} commit={commit} close={close} />
       )}
+      {active?.type === "handover" && canHandover && (
+        <HandoverForm db={db} route={route} commit={commit} close={close} />
+      )}
       {active?.type === "load" &&
+        !finalized &&
         load?.van === route.van &&
         load.status === "In transit" && (
           <LoadForm db={db} row={load} commit={commit} close={close} />
@@ -205,7 +250,7 @@ function FieldDay({ db, route, tab, go, commit, announce }) {
           saveDraft={saveDraft}
           onIssued={(id) => {
             if (active.resume) saveDraft(null);
-            go("sell");
+            if (tab !== "today") go("sell");
             setActive({ type: "invoice-detail", id });
           }}
         />
@@ -226,6 +271,7 @@ function FieldDay({ db, route, tab, go, commit, announce }) {
           close={close}
           fieldRoute={route}
           invoiceId={active.invoiceId}
+          customerId={active.customerId}
         />
       )}
       {["return", "damage"].includes(active?.type) && working && (
@@ -267,12 +313,12 @@ function FieldDay({ db, route, tab, go, commit, announce }) {
 
 export default function SellerWorkspace() {
   const [db, saveWorkspace] = useWorkspace();
-  const [ready, setReady] = useState(false);
   const [sellerId, setSellerId] = useState("");
   const [routeId, setRouteId] = useState("");
-  const [theme, setTheme] = useState("default");
   const [tab, setTab] = useState("today");
+  const [active, setActive] = useState(null);
   const [notice, setNotice] = useState("");
+  const appearance = useCommandTheme();
   const timer = useRef(null);
   const sellers = db.people.filter(
     (row) =>
@@ -284,16 +330,20 @@ export default function SellerWorkspace() {
     byId(routes, routeId) ??
     routes.find((row) => row.status === "On route") ??
     routes[0];
-  function applyTheme(next) {
-    setTheme(next);
-    document.documentElement.dataset.theme = next;
-    try {
-      localStorage.setItem("unifiedfleet-theme", next);
-    } catch {}
-  }
+  const waiting = route ? activeLoads(db, route.van) : [];
+  const canInvoice =
+    route?.status === "On route" &&
+    route.visits.some(
+      (visit) =>
+        visit.outcome !== "Missed" &&
+        byId(db.customers, visit.customerId)?.status === "Active",
+    );
+  const date = route?.date ?? db.settings.date;
+
   function chooseSeller(id) {
     setSellerId(id);
     setRouteId("");
+    setActive(null);
     try {
       sessionStorage.setItem("uf-field-seller", id);
       sessionStorage.removeItem("uf-field-route");
@@ -302,6 +352,7 @@ export default function SellerWorkspace() {
   }
   function chooseRoute(id) {
     setRouteId(id);
+    setActive(null);
     try {
       sessionStorage.setItem("uf-field-route", id);
     } catch {}
@@ -327,26 +378,20 @@ export default function SellerWorkspace() {
     return result.saved;
   }
   function go(next) {
-    if (next !== tab) {
-      setTab(next);
-      location.hash = next;
-      window.scrollTo({ top: 0, behavior: "instant" });
-    }
+    if (next !== tab) location.hash = next;
   }
+
   useEffect(() => {
     function readTab() {
       const key = location.hash.slice(1);
-      setTab(tabs.some(([id]) => id === key) ? key : "today");
+      setTab([...tabs, settings].some(({ id }) => id === key) ? key : "today");
     }
     const init = setTimeout(() => {
       try {
-        const saved = localStorage.getItem("unifiedfleet-theme");
-        if (saved && Object.hasOwn(themes, saved)) applyTheme(saved);
         setSellerId(sessionStorage.getItem("uf-field-seller") ?? "");
         setRouteId(sessionStorage.getItem("uf-field-route") ?? "");
       } catch {}
       readTab();
-      setReady(true);
     }, 0);
     window.addEventListener("hashchange", readTab);
     return () => {
@@ -355,32 +400,91 @@ export default function SellerWorkspace() {
       window.removeEventListener("hashchange", readTab);
     };
   }, []);
-  if (!ready)
-    return (
-      <main className="splash" role="status">
-        <SellerBrand />
-        <p>Loading seller workspace…</p>
-      </main>
-    );
+  useEffect(() => {
+    document.title =
+      ([...tabs, settings].find(({ id }) => id === tab)?.label ?? "Today") +
+      " | UnifiedFleet Van Seller";
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [tab]);
+
+  const alerts = waiting.map((row) => ({
+    id: row.id,
+    icon: PackageOpen,
+    title: "Load awaiting receipt",
+    detail: `Van ${row.van} · ${row.id}`,
+    href: "#stock",
+  }));
+  const search = [
+    {
+      name: "Actions",
+      items: canInvoice
+        ? [
+            {
+              id: "new-invoice",
+              icon: Plus,
+              label: "New invoice",
+              run: () => setActive({ type: "invoice" }),
+            },
+          ]
+        : [],
+    },
+    {
+      name: "Customer stops",
+      searchOnly: true,
+      items:
+        route?.visits.map((visit) => ({
+          id: visit.id,
+          icon: MapPin,
+          label: customerName(db, visit.customerId),
+          hint: visit.outcome,
+          run: () => setActive({ type: "visit", id: visit.id }),
+        })) ?? [],
+    },
+    {
+      name: "Invoices",
+      searchOnly: true,
+      items: route
+        ? db.invoices
+            .filter((row) => row.routeId === route.id)
+            .map((row) => ({
+              id: row.id,
+              icon: ReceiptText,
+              label: row.id + " · " + customerName(db, row.customerId),
+              run: () => setActive({ type: "invoice-detail", id: row.id }),
+            }))
+        : [],
+    },
+  ].filter(({ items }) => items.length);
+
   return (
-    <div className="seller-shell">
-      <a
-        className="skip"
-        href="#seller-content"
-        onClick={(event) => {
-          event.preventDefault();
-          document.querySelector("#seller-content")?.focus();
-        }}
-      >
-        Skip to seller workspace
-      </a>
-      <header className="seller-toolbar">
-        <div className="seller-toolbar-content">
-          <div className="seller-toolbar-brand">
-            <SellerBrand />
-            <span>Van Seller</span>
-          </div>
-          <div className="seller-toolbar-controls">
+    <CommandShell
+      name="Seller"
+      subtitle="Van seller command center"
+      depot={route?.name ?? db.settings.depot}
+      date={dateLabel(date)}
+      active={tab}
+      items={tabs.map((item) => ({
+        ...item,
+        count:
+          item.id === "stops"
+            ? route?.visits.filter((visit) =>
+                ["Planned", "Checked in"].includes(visit.outcome),
+              ).length
+            : item.id === "stock"
+              ? waiting.length
+              : undefined,
+      }))}
+      settings={settings}
+      profile={seller ?? { name: "Van Seller", role: "Field workspace" }}
+      {...appearance}
+      search={search}
+      alternateHref="/"
+      alternateLabel="Open Fleet Admin"
+      notice={notice}
+      controls={{
+        searchLabel: "Search stops, invoices…",
+        leading: (
+          <>
             <Dropdown
               label="Demo seller"
               value={seller?.id}
@@ -391,25 +495,46 @@ export default function SellerWorkspace() {
             {routes.length > 1 && (
               <Dropdown
                 label="Assigned route"
+                className="command-route-picker"
                 value={route?.id}
                 options={optionRows(routes, (row) => row.name)}
                 onChange={chooseRoute}
               />
             )}
-            <Dropdown
-              label="Seller theme"
-              className="toolbar-theme"
-              value={theme}
-              options={themeOptions}
-              onChange={applyTheme}
-              icon={Monitor}
+          </>
+        ),
+        trailing: (
+          <>
+            {tab === "map" && <OrbitSwitch appearance={appearance} />}
+            <ActivityButton items={alerts} />
+            <button
+              type="button"
+              className="command-control command-primary command-new"
+              aria-label="New invoice"
+              disabled={!canInvoice}
+              onClick={() => setActive({ type: "invoice" })}
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span>New invoice</span>
+            </button>
+          </>
+        ),
+      }}
+    >
+      <div className="seller-workspace">
+        {tab === "settings" ? (
+          <div className="command-page" key="settings">
+            <PageHead
+              title="Settings"
+              description="Set the appearance and map behavior on this device."
             />
+            <div className="command-settings-grid">
+              <AppearanceSettings appearance={appearance} />
+              <MapSettings appearance={appearance} />
+              <Shortcuts />
+            </div>
           </div>
-        </div>
-      </header>
-      <SellerNav tab={tab} go={go} />
-      <main className="seller-main" id="seller-content" tabIndex={-1}>
-        {route ? (
+        ) : route ? (
           <FieldDay
             key={route.id}
             db={db}
@@ -418,17 +543,17 @@ export default function SellerWorkspace() {
             go={go}
             commit={commit}
             announce={announce}
+            active={active}
+            setActive={setActive}
+            appearance={appearance}
           />
         ) : (
-          <>
+          <div className="command-page">
             <h1>Today’s route</h1>
             <SellerEmpty />
-          </>
+          </div>
         )}
-      </main>
-      <div className="admin-toast seller-toast" role="status">
-        {notice && <span>{notice}</span>}
       </div>
-    </div>
+    </CommandShell>
   );
 }

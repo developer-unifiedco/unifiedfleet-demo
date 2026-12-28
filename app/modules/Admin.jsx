@@ -1,26 +1,24 @@
 import { useState } from "react";
-import {
-  Download,
-  Plus,
-  ShieldCheck,
-  SlidersHorizontal,
-  Store,
-} from "lucide-react";
+import { Download, Plus, ShieldCheck } from "lucide-react";
 import {
   Action,
-  Dropdown,
   Field,
   Form,
   Modal,
   PageHead,
-  Panel,
   Record,
   Records,
   Status,
   Summary,
   useForm,
 } from "../components/AdminUI";
-import { groups, themes } from "../demo";
+import { groups } from "../demo";
+import {
+  AppearanceSettings,
+  MapSettings,
+  Shortcuts,
+} from "../components/DashboardPreferences";
+import { CardHeading } from "../components/OverviewCards";
 import { idFor, moduleKeys, replace, slug } from "../workspace";
 
 function UserForm({ db, commit, preview, close, row }) {
@@ -216,7 +214,7 @@ function downloadBackup(db) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function Settings({ db, commit, theme, onTheme, canReset, resetDemo }) {
+export function Settings({ db, commit, appearance, canReset, resetDemo }) {
   const [reset, setReset] = useState(false);
   const form = useForm(db.settings, (values) => {
     const name = values.name.trim(),
@@ -237,8 +235,13 @@ export function Settings({ db, commit, theme, onTheme, canReset, resetDemo }) {
         title="Settings"
         description="Configure depot details, business date and workspace appearance."
       />
-      <div className="admin-report-grid">
-        <Panel title="Depot details" icon={Store}>
+      <div className="command-settings-grid">
+        <AppearanceSettings appearance={appearance} />
+        <section className="command-card command-settings-card">
+          <CardHeading
+            title="Depot details"
+            subtitle="Business details for this workspace"
+          />
           <form
             className="admin-padding admin-settings-form"
             onSubmit={(event) => {
@@ -266,37 +269,31 @@ export function Settings({ db, commit, theme, onTheme, canReset, resetDemo }) {
               Save workspace
             </Action>
           </form>
-        </Panel>
-        <Panel title="Appearance & demo data" icon={SlidersHorizontal}>
-          <div className="admin-padding admin-settings-form">
-            <div className="admin-field">
-              <span>Color theme</span>
-              <Dropdown
-                label="Color theme"
-                options={Object.entries(themes).map(([value, label]) => ({
-                  value,
-                  label,
-                }))}
-                value={theme}
-                onChange={onTheme}
-              />
+        </section>
+        <MapSettings appearance={appearance} />
+        <Shortcuts />
+        {canReset && (
+          <section className="command-card command-settings-card">
+            <CardHeading
+              title="Demo data"
+              subtitle="Export or restore this workspace"
+            />
+            <div className="command-settings-body">
+              <p className="muted">
+                Export the browser’s current records or restore the original
+                demo dataset.
+              </p>
+              <div className="command-settings-action admin-inline-controls">
+                <Action icon={Download} onClick={() => downloadBackup(db)}>
+                  Export demo data
+                </Action>
+                <Action tone="danger" onClick={() => setReset(true)}>
+                  Reset demo
+                </Action>
+              </div>
             </div>
-            {canReset && (
-              <>
-                <p className="muted">
-                  Export the browser’s current records or restore the original
-                  demo dataset.
-                </p>
-                <div className="admin-inline-controls">
-                  <Action icon={Download} onClick={() => downloadBackup(db)}>
-                    Export demo data
-                  </Action>
-                  <Action onClick={() => setReset(true)}>Reset demo</Action>
-                </div>
-              </>
-            )}
-          </div>
-        </Panel>
+          </section>
+        )}
       </div>
       {reset && (
         <Modal

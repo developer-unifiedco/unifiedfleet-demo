@@ -249,6 +249,7 @@ export function InvoiceForm({
       title="Issue an invoice"
       description="Sell from confirmed van stock and record payment or credit."
       close={close}
+      variant="wide"
     >
       <Form
         cancel={close}
@@ -256,182 +257,208 @@ export function InvoiceForm({
         error={form.error}
         verb="Issue invoice"
       >
-        <div className="admin-field-grid">
-          {fieldRoute ? (
-            <div className="seller-checkout-route">
-              <strong>{fieldRoute.name}</strong>
-              <small>Van {fieldRoute.van}</small>
-            </div>
-          ) : (
-            <Field
-              label="Selling route"
-              options={optionRows(
-                routes,
-                (row) => row.name + " · Van " + row.van,
+        <div className="command-checkout-grid">
+          <div className="command-checkout-context">
+            <div className="admin-field-grid">
+              {fieldRoute ? (
+                <div className="seller-checkout-route">
+                  <strong>{fieldRoute.name}</strong>
+                  <small>Van {fieldRoute.van}</small>
+                </div>
+              ) : (
+                <Field
+                  label="Selling route"
+                  options={optionRows(
+                    routes,
+                    (row) => row.name + " · Van " + row.van,
+                  )}
+                  {...form.field("routeId")}
+                />
               )}
-              {...form.field("routeId")}
-            />
-          )}
-          <Field
-            label="Customer"
-            options={optionRows(customers, (row) => row.name)}
-            {...form.field("customerId")}
-          />
-        </div>
-        {fieldRoute && customer && (
-          <div className="seller-credit-info">
-            <strong>{money(creditAvailable)} credit available</strong>
-            <small>
-              {money(customerDebt(db, customer.id))} outstanding ·{" "}
-              {customer.term} day terms
-            </small>
-          </div>
-        )}
-        {suggestion && (
-          <details className="seller-suggestion">
-            <summary>
-              <Sparkles size={17} aria-hidden="true" /> Suggest a reorder{" "}
-              <small>{suggestion.invoice.id}</small>
-            </summary>
-            <div className="seller-suggestion-body">
-              <p>
-                Based on the last invoice, limited to confirmed stock on this
-                van.
-              </p>
-              <ul>
-                {suggestion.items.map((item) => (
-                  <li key={item.id}>
-                    <strong>{item.name}</strong>
-                    <span>
-                      {item.previous} last order · {item.quantity} suggested
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <Action
-                onClick={useSuggestion}
-                disabled={!suggestion.items.some((item) => item.quantity > 0)}
-              >
-                Use suggested items
-              </Action>
+              <Field
+                label="Customer"
+                searchable
+                options={optionRows(customers, (row) => row.name)}
+                {...form.field("customerId")}
+              />
             </div>
-          </details>
-        )}
-        {fieldRoute && (
-          <div className="seller-sku">
-            <div className="inline-form">
-              <Field
-                label="Product SKU"
-                placeholder="e.g. BEV-101"
-                required={false}
-                value={sku}
-                onChange={setSku}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    if (sku.trim()) addSku();
-                  }
-                }}
-              />
-              <Action icon={Barcode} disabled={!sku.trim()} onClick={addSku}>
-                Add by SKU
-              </Action>
-            </div>
-            {skuFeedback && <small role="status">{skuFeedback}</small>}
+            {fieldRoute && customer && (
+              <div className="seller-credit-info">
+                <strong>{money(creditAvailable)} credit available</strong>
+                <small>
+                  {money(customerDebt(db, customer.id))} outstanding ·{" "}
+                  {customer.term} day terms
+                </small>
+              </div>
+            )}
+            {suggestion && (
+              <details className="seller-suggestion">
+                <summary>
+                  <Sparkles size={17} aria-hidden="true" /> Suggest a reorder{" "}
+                  <small>{suggestion.invoice.id}</small>
+                </summary>
+                <div className="seller-suggestion-body">
+                  <p>
+                    Based on the last invoice, limited to confirmed stock on
+                    this van.
+                  </p>
+                  <ul>
+                    {suggestion.items.map((item) => (
+                      <li key={item.id}>
+                        <strong>{item.name}</strong>
+                        <span>
+                          {item.previous} last order · {item.quantity} suggested
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Action
+                    onClick={useSuggestion}
+                    disabled={
+                      !suggestion.items.some((item) => item.quantity > 0)
+                    }
+                  >
+                    Use suggested items
+                  </Action>
+                </div>
+              </details>
+            )}
+            {fieldRoute && (
+              <div className="seller-sku">
+                <div className="inline-form">
+                  <Field
+                    label="Product SKU"
+                    placeholder="e.g. BEV-101"
+                    required={false}
+                    value={sku}
+                    onChange={setSku}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        if (sku.trim()) addSku();
+                      }
+                    }}
+                  />
+                  <Action
+                    icon={Barcode}
+                    disabled={!sku.trim()}
+                    onClick={addSku}
+                  >
+                    Add by SKU
+                  </Action>
+                </div>
+                {skuFeedback && <small role="status">{skuFeedback}</small>}
+              </div>
+            )}
           </div>
-        )}
-        <div className="invoice-lines">
-          {lines.map((line, index) => (
-            <div className="invoice-line" key={line.id}>
-              <Field
-                label={"Product " + (index + 1)}
-                options={optionRows(
-                  products,
-                  (row) =>
-                    row.name +
-                    " · " +
-                    stockOf(db, route?.van, row.id) +
-                    " left",
-                )}
-                value={byId(products, line.productId)?.id ?? ""}
-                onChange={(value) => updateLine(line.id, "productId", value)}
-              />
-              <Field
-                label={"Qty " + (index + 1)}
-                type="number"
-                min={1}
-                step="1"
-                value={line.qty}
-                onChange={(value) => updateLine(line.id, "qty", value)}
-              />
-              <Field
-                label={"Discount % " + (index + 1)}
-                type="number"
-                min={0}
-                max={100}
-                step="1"
-                value={line.discount}
-                onChange={(value) => updateLine(line.id, "discount", value)}
-              />
+          <div className="command-checkout-order">
+            <div className="invoice-lines">
+              {lines.map((line, index) => (
+                <div className="invoice-line" key={line.id}>
+                  <Field
+                    label={"Product " + (index + 1)}
+                    options={optionRows(
+                      products,
+                      (row) =>
+                        row.name +
+                        " · " +
+                        stockOf(db, route?.van, row.id) +
+                        " left",
+                    )}
+                    value={byId(products, line.productId)?.id ?? ""}
+                    onChange={(value) =>
+                      updateLine(line.id, "productId", value)
+                    }
+                  />
+                  <Field
+                    label={"Qty " + (index + 1)}
+                    type="number"
+                    min={1}
+                    step="1"
+                    value={line.qty}
+                    onChange={(value) => updateLine(line.id, "qty", value)}
+                  />
+                  <Field
+                    label={"Discount % " + (index + 1)}
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="1"
+                    value={line.discount}
+                    onChange={(value) => updateLine(line.id, "discount", value)}
+                  />
+                  <Action
+                    aria-label={"Remove item " + (index + 1)}
+                    disabled={lines.length === 1}
+                    onClick={() =>
+                      setLines((rows) =>
+                        rows.filter((row) => row.id !== line.id),
+                      )
+                    }
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                  </Action>
+                </div>
+              ))}
               <Action
-                aria-label={"Remove item " + (index + 1)}
-                disabled={lines.length === 1}
+                icon={Plus}
                 onClick={() =>
-                  setLines((rows) => rows.filter((row) => row.id !== line.id))
+                  setLines((rows) => [
+                    ...rows,
+                    lineTemplate(Math.max(...rows.map((row) => row.id)) + 1),
+                  ])
                 }
               >
-                <Trash2 size={16} aria-hidden="true" />
+                Add line item
               </Action>
             </div>
-          ))}
-          <Action
-            icon={Plus}
-            onClick={() =>
-              setLines((rows) => [
-                ...rows,
-                lineTemplate(Math.max(...rows.map((row) => row.id)) + 1),
-              ])
-            }
-          >
-            Add line item
-          </Action>
-        </div>
-        <div className="admin-field-grid">
-          <Field
-            label="Payment method"
-            options={["Credit", ...paymentMethods]}
-            {...form.field("method")}
-          />
-          {form.values.method !== "Credit" && (
-            <Field
-              label="Amount received (₹)"
-              type="number"
-              min={1}
-              max={total}
-              step="1"
-              required={false}
-              placeholder={String(total)}
-              {...form.field("amount")}
-            />
-          )}
-        </div>
-        <div className="admin-total">
-          <span>Invoice total</span>
-          <strong>{money(total)}</strong>
-        </div>
-        {saveDraft && (
-          <div>
-            <Action onClick={() => saveDraft({ values: form.values, lines })}>
-              Save draft
-            </Action>
+            <div className="admin-field-grid">
+              <Field
+                label="Payment method"
+                options={["Credit", ...paymentMethods]}
+                {...form.field("method")}
+              />
+              {form.values.method !== "Credit" && (
+                <Field
+                  label="Amount received (₹)"
+                  type="number"
+                  min={1}
+                  max={total}
+                  step="1"
+                  required={false}
+                  placeholder={String(total)}
+                  {...form.field("amount")}
+                />
+              )}
+            </div>
+            <div className="admin-total">
+              <span>Invoice total</span>
+              <strong>{money(total)}</strong>
+            </div>
+            {saveDraft && (
+              <div>
+                <Action
+                  onClick={() => saveDraft({ values: form.values, lines })}
+                >
+                  Save draft
+                </Action>
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </Form>
     </Modal>
   );
 }
 
-export function ReceiptForm({ db, commit, close, invoiceId = "", fieldRoute }) {
+export function ReceiptForm({
+  db,
+  commit,
+  close,
+  invoiceId = "",
+  fieldRoute,
+  customerId,
+}) {
   const form = useForm({
     invoiceId,
     amount: "",
@@ -440,11 +467,12 @@ export function ReceiptForm({ db, commit, close, invoiceId = "", fieldRoute }) {
   });
   const outstanding = invoicesOutstanding(db).filter(
     (row) =>
-      !fieldRoute ||
-      fieldRoute.visits.some(
-        (visit) =>
-          visit.customerId === row.customerId && visit.outcome !== "Missed",
-      ),
+      (!customerId || row.customerId === customerId) &&
+      (!fieldRoute ||
+        fieldRoute.visits.some(
+          (visit) =>
+            visit.customerId === row.customerId && visit.outcome !== "Missed",
+        )),
   );
   const invoice = byId(outstanding, form.values.invoiceId);
   const availableOnVan = fieldRoute
@@ -495,6 +523,7 @@ export function ReceiptForm({ db, commit, close, invoiceId = "", fieldRoute }) {
         <div className="admin-field-grid">
           <Field
             label="Outstanding invoice"
+            searchable
             options={optionRows(outstanding, (row) => describeInvoice(db, row))}
             {...form.field("invoiceId")}
           />
@@ -554,6 +583,7 @@ export function InvoiceDetail({ db, row, close, pay, fieldCopy }) {
         customerName(db, row.customerId) + " · " + dateLabel(row.date)
       }
       close={close}
+      variant="sheet"
     >
       <div className="admin-form-body">
         <Details
@@ -982,6 +1012,7 @@ export function ReturnForm({
             <>
               <Field
                 label="Original invoice"
+                searchable
                 options={optionRows(
                   db.invoices,
                   (row) => row.id + " · " + customerName(db, row.customerId),

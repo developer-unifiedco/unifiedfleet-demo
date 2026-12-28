@@ -15,7 +15,7 @@ export function availableRoutes(db, sellerId) {
   );
 }
 
-export function startDay(db, route) {
+export function routeStartBlocker(db, route) {
   const van = byId(db.vans, route.van);
   const seller = byId(db.people, route.sellerId);
   if (
@@ -23,12 +23,10 @@ export function startDay(db, route) {
     van?.status !== "Available" ||
     seller?.status !== "Active"
   ) {
-    throw new Error(
-      "This route needs an available van and seller before it can start.",
-    );
+    return "Ask the office to assign an available van and seller before starting.";
   }
   if (activeLoads(db, route.van).length)
-    throw new Error("Confirm the dispatched stock before starting the route.");
+    return "Confirm the dispatched stock before starting the route.";
   if (
     db.routes.some(
       (row) =>
@@ -43,10 +41,14 @@ export function startDay(db, route) {
         row.status !== "Closed",
     )
   ) {
-    throw new Error(
-      "Ask the office to close the previous route or settlement first.",
-    );
+    return "Ask the office to close the previous route or settlement first.";
   }
+  return null;
+}
+
+export function startDay(db, route) {
+  const blocker = routeStartBlocker(db, route);
+  if (blocker) throw new Error(blocker);
   return {
     ...db,
     routes: replace(db.routes, {

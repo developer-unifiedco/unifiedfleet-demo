@@ -11,7 +11,6 @@ import {
   Plus,
   ReceiptText,
   RotateCcw,
-  Truck,
 } from "lucide-react";
 import {
   Action,
@@ -22,11 +21,14 @@ import {
   Modal,
   optionRows,
   Panel,
+  PageHead,
   Record,
   Status,
   useForm,
 } from "../components/AdminUI";
 import { money } from "../demo";
+import { initials } from "../components/CommandShell";
+import { BoardToolbar, DispatchBoard } from "../components/DispatchBoard";
 import {
   activeLoads,
   balance,
@@ -41,13 +43,7 @@ import {
   sum,
   vanUnits,
 } from "../workspace";
-import {
-  addStop,
-  repeatOrder,
-  startDay,
-  submitHandover,
-  updateVisit,
-} from "./fieldDay";
+import { addStop, repeatOrder, submitHandover, updateVisit } from "./fieldDay";
 
 const cadence = new Intl.DateTimeFormat("en-IN", {
   hour: "numeric",
@@ -103,191 +99,138 @@ function VisitList({ db, visits, open }) {
   );
 }
 
-export function Today({ db, route, go, openVisit, checkout, run }) {
-  const totals = report(db, (row) => row.routeId === route.id);
-  const waiting = activeLoads(db, route.van);
-  const next =
-    route.visits.find((visit) => visit.outcome === "Checked in") ??
-    route.visits.find((visit) => visit.outcome === "Planned");
-  const working = route.status === "On route";
-  const seller = byId(db.people, route.sellerId);
-  const pct = Math.min(
-    100,
-    Math.round((route.done / Math.max(route.stops, 1)) * 100),
-  );
-  return (
-    <>
-      <div className="seller-title">
-        <p>
-          <MapPin size={15} aria-hidden="true" /> {db.settings.depot}{" "}
-          <span>·</span> {dateLabel(route.date)}
-        </p>
-        <h1>Today on route</h1>
-        <span>
-          {seller?.name} <span className="seller-dot" /> Van {route.van}
-        </span>
-      </div>
-      <div className="seller-overview-grid">
-        <section className="seller-route-ticket">
-          <div className="seller-ticket-top">
-            <div>
-              <div className="seller-ticket-label">
-                <Truck size={16} aria-hidden="true" /> Van {route.van}{" "}
-                <span>·</span> {route.id}
-              </div>
-              <h2>{route.name}</h2>
-            </div>
-            <VisitStatus value={route.status} />
-          </div>
-          <div className="seller-route-progress">
-            <div>
-              <strong>
-                {route.done} of {route.stops} stops
-              </strong>
-              <span>{pct}% complete</span>
-            </div>
-            <div className="seller-progress-rail">
-              <progress
-                className="progress"
-                value={route.done}
-                max={route.stops}
-                aria-label="Route stops completed"
-              />
-            </div>
-          </div>
-          <div className="seller-ticket-next">
-            <div>
-              <small>
-                {route.status === "Complete"
-                  ? "Handover"
-                  : next
-                    ? "Next customer stop"
-                    : "Schedule"}
-              </small>
-              <strong>
-                {route.status === "Complete"
-                  ? "Route completed"
-                  : next
-                    ? customerName(db, next.customerId)
-                    : "No scheduled stops remaining"}
-              </strong>
-            </div>
-            {route.status === "Planned" ? (
-              <Action
-                tone="primary"
-                onClick={() =>
-                  waiting.length
-                    ? go("stock")
-                    : run(() => startDay(db, route), "Route started.")
-                }
-              >
-                {waiting.length ? "Review load" : "Start route"}
-              </Action>
-            ) : working && next ? (
-              <Action
-                tone="primary"
-                icon={MapPin}
-                onClick={() => openVisit(next.id)}
-              >
-                Open stop
-              </Action>
-            ) : (
-              <Action tone="primary" onClick={() => go("close")}>
-                View closeout
-              </Action>
-            )}
-          </div>
-        </section>
-        <section className="seller-day-ledger panel">
-          <div className="seller-ledger-head">
-            <h2>Route at a glance</h2>
-            <span>{byId(db.vans, route.van)?.registration}</span>
-          </div>
-          <div className="seller-ledger-row">
-            <Banknote size={18} />
-            <span>Sales</span>
-            <strong>{money(totals.sales)}</strong>
-          </div>
-          <div className="seller-ledger-row">
-            <ReceiptText size={18} />
-            <span>Collected</span>
-            <strong>{money(totals.collected)}</strong>
-          </div>
-          <div className="seller-ledger-row">
-            <PackageCheck size={18} />
-            <span>Stock on van</span>
-            <strong>{vanUnits(db, route.van)} units</strong>
-          </div>
-          <Action
-            icon={Plus}
-            disabled={
-              !working ||
-              !route.visits.some(
-                (visit) =>
-                  visit.outcome !== "Missed" &&
-                  byId(db.customers, visit.customerId)?.status === "Active",
-              )
-            }
-            tone="primary"
-            onClick={() => checkout(next?.customerId)}
-          >
-            New invoice
-          </Action>
-        </section>
-      </div>
-      {waiting.length > 0 && (
-        <button
-          className="seller-notice"
-          type="button"
-          onClick={() => go("stock")}
-        >
-          <PackageOpen size={21} />
-          <span>
-            <strong>
-              {waiting.length} {waiting.length === 1 ? "load" : "loads"}{" "}
-              awaiting receipt
-            </strong>
-            <small>Count the goods before adding them to sellable stock.</small>
-          </span>
-          <ChevronRight size={19} />
-        </button>
-      )}
-      <Panel
-        title="Today's stops"
-        icon={MapPin}
-        extra={<Action onClick={() => go("stops")}>Open route list</Action>}
-      >
-        <VisitList db={db} visits={route.visits} open={openVisit} />
-      </Panel>
-    </>
-  );
-}
+const stopStages = [
+  { label: "Planned", detail: "Waiting for a visit", color: "#a06ae6" },
+  { label: "Checked in", detail: "The visit is underway", color: "#e57a2a" },
+  {
+    label: "Completed",
+    detail: "Visits finished on this route",
+    color: "#c6f24e",
+  },
+  { label: "Missed", detail: "Visits closed with a reason", color: "#c84a8f" },
+];
 
-export function StopView({ db, route, openVisit, add }) {
-  const planned = route.visits.filter((row) =>
-    ["Planned", "Checked in"].includes(row.outcome),
-  ).length;
+export function StopView({ db, route, openVisit, add, commit }) {
+  const [query, setQuery] = useState("");
+  const [board, setBoard] = useState(true);
+  const [error, setError] = useState("");
+  const working = route.status === "On route";
+  const visits = route.visits
+    .map((visit) => ({
+      ...visit,
+      customer: byId(db.customers, visit.customerId),
+    }))
+    .filter((visit) =>
+      [visit.customer?.name, visit.customer?.area, visit.outcome]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    );
+
+  function canMove(visit, status) {
+    return (
+      working &&
+      ((visit.outcome === "Planned" && status === "Checked in") ||
+        (visit.outcome === "Checked in" && status === "Completed"))
+    );
+  }
+  function move(row, status) {
+    const visit = byId(route.visits, row.id);
+    if (!visit || !canMove(visit, status)) return;
+    if (status === "Completed") {
+      openVisit(visit.id);
+      return;
+    }
+    try {
+      setError("");
+      commit(updateVisit(db, route, visit, status), "Check-in recorded.");
+    } catch (error) {
+      setError(error.message);
+    }
+  }
+
   return (
     <>
-      <div className="seller-title seller-title-inline">
-        <div>
-          <p>
-            {route.name} · Van {route.van}
-          </p>
-          <h1>Customer stops</h1>
-          <span>
-            {planned} {planned === 1 ? "shop" : "shops"} to visit
-          </span>
-        </div>
-        {route.status === "On route" && (
-          <Action tone="primary" icon={Plus} onClick={add}>
-            Add stop
-          </Action>
-        )}
-      </div>
-      <Panel title="Route list" icon={MapPin}>
-        <VisitList db={db} visits={route.visits} open={openVisit} />
-      </Panel>
+      <PageHead
+        title="Customer stops"
+        description={route.name + " · Van " + route.van}
+        action={
+          working && (
+            <Action tone="primary" icon={Plus} onClick={add}>
+              Add stop
+            </Action>
+          )
+        }
+      />
+      <BoardToolbar
+        query={query}
+        onQueryChange={setQuery}
+        board={board}
+        onViewChange={setBoard}
+        label="Find a customer stop"
+      />
+      {error && (
+        <p className="admin-error" role="alert">
+          {error}
+        </p>
+      )}
+      {board ? (
+        <DispatchBoard
+          columns={stopStages}
+          rows={visits}
+          stage={(visit) => visit.outcome}
+          canMove={canMove}
+          move={move}
+          render={(visit) => {
+            const name =
+              visit.customer?.name ?? customerName(db, visit.customerId);
+            const next =
+              visit.outcome === "Planned" ? "Checked in" : "Completed";
+            return (
+              <>
+                <div className="dispatch-record-meta">
+                  <span>{visit.id}</span>
+                </div>
+                <button
+                  type="button"
+                  className="dispatch-record-main"
+                  aria-label={"Open visit to " + name}
+                  onClick={() => openVisit(visit.id)}
+                >
+                  <span className="command-avatar" aria-hidden="true">
+                    {initials(name)}
+                  </span>
+                  <span>
+                    <strong>{name}</strong>
+                    <small>{visit.customer?.area}</small>
+                  </span>
+                </button>
+                {visit.note && <small>{visit.note}</small>}
+                {canMove(visit, next) && (
+                  <button
+                    type="button"
+                    className="command-control command-small"
+                    onClick={() => move(visit, next)}
+                  >
+                    {next === "Checked in" ? "Check in" : "Review visit"}
+                  </button>
+                )}
+              </>
+            );
+          }}
+        />
+      ) : (
+        <Panel title="Route list" icon={MapPin}>
+          {query && !visits.length ? (
+            <Empty
+              title="No stops match your search"
+              description="Try a different customer or area."
+            />
+          ) : (
+            <VisitList db={db} visits={visits} open={openVisit} />
+          )}
+        </Panel>
+      )}
     </>
   );
 }
@@ -311,6 +254,7 @@ export function AddStop({ db, route, commit, close }) {
       >
         <Field
           label="Customer"
+          searchable
           options={optionRows(
             db.customers.filter(
               (row) =>
@@ -370,6 +314,7 @@ export function VisitDetail({
       title={customerName(db, visit.customerId)}
       description={customer?.area + " · " + route.name}
       close={close}
+      variant="sheet"
     >
       <div className="admin-form-body">
         <div className="seller-visit-intro">
@@ -764,7 +709,7 @@ export function SellView({
   );
 }
 
-function HandoverForm({ db, route, commit, close }) {
+export function HandoverForm({ db, route, commit, close }) {
   const products = db.stock.filter(
     (row) => row.van === route.van && row.quantity > 0,
   );
@@ -884,8 +829,7 @@ function HandoverForm({ db, route, commit, close }) {
   );
 }
 
-export function CloseView({ db, route, commit }) {
-  const [confirm, setConfirm] = useState(false);
+export function CloseView({ db, route, openHandover }) {
   const row = db.settlements.find((row) => row.routeId === route.id);
   const submitted = row?.sellerSubmission;
   const closed = row?.status === "Closed";
@@ -965,7 +909,7 @@ export function CloseView({ db, route, commit }) {
                 tone="primary"
                 icon={ClipboardCheck}
                 disabled={!working || !!waiting}
-                onClick={() => setConfirm(true)}
+                onClick={openHandover}
               >
                 Count & submit
               </Action>
@@ -1005,14 +949,6 @@ export function CloseView({ db, route, commit }) {
           </div>
         </Panel>
       </div>
-      {confirm && !submitted && !closed && (
-        <HandoverForm
-          db={db}
-          route={route}
-          commit={commit}
-          close={() => setConfirm(false)}
-        />
-      )}
     </>
   );
 }

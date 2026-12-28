@@ -15,6 +15,7 @@ import {
 } from "../components/AdminUI";
 import { money } from "../demo";
 import {
+  byId,
   currentRoute,
   customerDebt,
   idFor,
@@ -300,10 +301,12 @@ function DirectoryForm({ definition, type, row, db, commit, close }) {
   );
 }
 
-export default function Directory({ type, db, commit }) {
-  const [editing, setEditing] = useState(null);
+export default function Directory({ type, db, commit, initialId }) {
   const definition = catalog[type],
     key = type === "vehicles" ? "vans" : type;
+  const [editing, setEditing] = useState(
+    () => byId(db[key], initialId) ?? null,
+  );
   return (
     <>
       <PageHead

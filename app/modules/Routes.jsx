@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MapPin, Plus, Route } from "lucide-react";
+import { ArrowRight, MapPin, Plus, Route, Truck } from "lucide-react";
 import {
   Action,
   Field,
@@ -16,6 +16,8 @@ import {
   useForm,
 } from "../components/AdminUI";
 import { byId, customerName, dateLabel, idFor, replace } from "../workspace";
+import { BoardToolbar, DispatchBoard } from "../components/DispatchBoard";
+import { initials } from "../components/CommandShell";
 
 const newRoute = {
   name: "",
@@ -117,65 +119,70 @@ function RouteForm({ row, db, commit, close }) {
   );
 }
 
+function transitionRoute(db, row, status, commit) {
+  if (
+    status === "On route" &&
+    (row.date !== db.settings.date ||
+      byId(db.vans, row.van)?.status !== "Available" ||
+      byId(db.people, row.sellerId)?.status !== "Active")
+  ) {
+    throw new Error(
+      "Use the active business date and confirm the van and seller are available.",
+    );
+  }
+  if (
+    status === "On route" &&
+    (db.routes.some(
+      (item) =>
+        item.id !== row.id &&
+        item.status === "On route" &&
+        (item.van === row.van || item.sellerId === row.sellerId),
+    ) ||
+      db.settlements.some(
+        (item) =>
+          item.routeId !== row.id &&
+          item.van === row.van &&
+          item.status !== "Closed",
+      ))
+  ) {
+    throw new Error(
+      "Close the van’s previous settlement and check that the seller is free.",
+    );
+  }
+  const settlements =
+    status === "Complete" &&
+    !db.settlements.some((item) => item.routeId === row.id)
+      ? [
+          ...db.settlements,
+          {
+            id: idFor(db.settlements, "SET-"),
+            routeId: row.id,
+            van: row.van,
+            date: row.date,
+            status: "Pending",
+          },
+        ]
+      : db.settlements;
+  return commit(
+    { ...db, routes: replace(db.routes, { ...row, status }), settlements },
+    status === "Complete"
+      ? "Route completed. Settlement is ready."
+      : "Route started.",
+  );
+}
+
 function RouteDetail({ row, db, commit, close, edit }) {
   const [customer, setCustomer] = useState("");
   const [error, setError] = useState("");
   const update = (next, message, settlements = db.settlements) =>
     commit({ ...db, routes: replace(db.routes, next), settlements }, message);
   function transition(status) {
-    if (
-      status === "On route" &&
-      (row.date !== db.settings.date ||
-        byId(db.vans, row.van)?.status !== "Available" ||
-        byId(db.people, row.sellerId)?.status !== "Active")
-    ) {
-      setError(
-        "Use the active business date and confirm the van and seller are available.",
-      );
-      return;
+    try {
+      setError("");
+      transitionRoute(db, row, status, commit);
+    } catch (error) {
+      setError(error.message);
     }
-    if (
-      status === "On route" &&
-      (db.routes.some(
-        (item) =>
-          item.id !== row.id &&
-          item.status === "On route" &&
-          (item.van === row.van || item.sellerId === row.sellerId),
-      ) ||
-        db.settlements.some(
-          (item) =>
-            item.routeId !== row.id &&
-            item.van === row.van &&
-            item.status !== "Closed",
-        ))
-    ) {
-      setError(
-        "Close the van’s previous settlement and check that the seller is free.",
-      );
-      return;
-    }
-    const settlements =
-      status === "Complete" &&
-      !db.settlements.some((item) => item.routeId === row.id)
-        ? [
-            ...db.settlements,
-            {
-              id: idFor(db.settlements, "SET-"),
-              routeId: row.id,
-              van: row.van,
-              date: row.date,
-              status: "Pending",
-            },
-          ]
-        : db.settlements;
-    setError("");
-    update(
-      { ...row, status },
-      status === "Complete"
-        ? "Route completed. Settlement is ready."
-        : "Route started.",
-      settlements,
-    );
   }
   function visitOutcome(id, outcome) {
     const target = byId(row.visits, id);
@@ -200,6 +207,7 @@ function RouteDetail({ row, db, commit, close, edit }) {
       title={row.name}
       description={"Van " + row.van + " · " + dateLabel(row.date)}
       close={close}
+      variant="sheet"
     >
       <div className="admin-form-body">
         <Summary
@@ -238,6 +246,7 @@ function RouteDetail({ row, db, commit, close, edit }) {
           <div className="inline-form">
             <Field
               label="Add a customer visit"
+              searchable
               value={customer}
               onChange={setCustomer}
               options={optionRows(
@@ -308,52 +317,179 @@ function RouteDetail({ row, db, commit, close, edit }) {
   );
 }
 
-export default function Routes({ db, commit }) {
-  const [dialog, setDialog] = useState(null);
+const boardColumns = [
+  { label: "Planned", detail: "Waiting to leave the depot", color: "#a06ae6" },
+  { label: "On route", detail: "A seller is making visits", color: "#c6f24e" },
+  { label: "Complete", detail: "Ready for settlement", color: "#8d9088" },
+];
+
+export default function Routes({ db, commit, initialId }) {
+  const [dialog, setDialog] = useState(() =>
+    initialId ? { id: initialId } : null,
+  );
+  const [board, setBoard] = useState(true);
+  const [query, setQuery] = useState("");
+  const [boardError, setBoardError] = useState("");
   const row = dialog?.id ? byId(db.routes, dialog.id) : null;
   const close = () => setDialog(null);
+  const matching = db.routes.filter((route) =>
+    [
+      route.name,
+      route.id,
+      "Van " + route.van,
+      byId(db.people, route.sellerId)?.name,
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  function canMove(route, status) {
+    return (
+      (route.status === "Planned" && status === "On route") ||
+      (route.status === "On route" && status === "Complete")
+    );
+  }
+  function move(route, status) {
+    setBoardError("");
+    if (status === "Complete") {
+      setDialog({ id: route.id, completion: true });
+      return;
+    }
+    try {
+      transitionRoute(db, route, status, commit);
+    } catch (error) {
+      setBoardError(error.message);
+    }
+  }
   return (
     <>
       <PageHead
         title="Routes & visits"
-        description="Plan a route, assign the field team and record customer visits."
+        description="Move a route through dispatch or open it to manage customer visits."
         action={
           <Action icon={Plus} tone="primary" onClick={() => setDialog("new")}>
             Plan route
           </Action>
         }
       />
-      <Summary
-        items={["Planned", "On route", "Complete"].map((status) => [
-          status,
-          db.routes.filter((row) => row.status === status).length,
-        ])}
+      <BoardToolbar
+        query={query}
+        onQueryChange={setQuery}
+        board={board}
+        onViewChange={setBoard}
+        label="Find a route or van"
       />
-      <Records
-        title="Route schedule"
-        icon={Route}
-        rows={db.routes}
-        statuses={["Planned", "On route", "Complete"]}
-        onOpen={(row) => setDialog({ id: row.id })}
-        getName={(row) => row.name}
-        searchText={(row) =>
-          [row.name, row.van, byId(db.people, row.sellerId)?.name].join(" ")
-        }
-        columns={[
-          [
-            "Route",
-            (row) => <Record title={row.name} detail={dateLabel(row.date)} />,
-          ],
-          ["Vehicle", (row) => "Van " + row.van],
-          ["Seller", (row) => byId(db.people, row.sellerId)?.name],
-          ["Stops", (row) => row.done + " / " + row.stops],
-          ["Status", (row) => <Status key="route-status">{row.status}</Status>],
-        ]}
-      />
+      {boardError && (
+        <p className="admin-error" role="alert">
+          {boardError}
+        </p>
+      )}
+      {board ? (
+        <DispatchBoard
+          columns={boardColumns}
+          rows={matching}
+          stage={(route) => route.status}
+          canMove={canMove}
+          move={move}
+          render={(route) => {
+            const seller =
+              byId(db.people, route.sellerId)?.name ?? "Unassigned";
+            const next = route.status === "Planned" ? "On route" : "Complete";
+            return (
+              <>
+                <div className="dispatch-record-meta">
+                  <span>{route.id}</span>
+                  <span>{dateLabel(route.date)}</span>
+                </div>
+                <button
+                  type="button"
+                  className="dispatch-record-main"
+                  onClick={() => setDialog({ id: route.id })}
+                  aria-label={"Open " + route.name}
+                >
+                  <span className="command-avatar">{initials(seller)}</span>
+                  <span>
+                    <strong>{route.name}</strong>
+                    <small>{seller}</small>
+                  </span>
+                </button>
+                <div className="dispatch-record-meta">
+                  <span>
+                    <Truck size={14} aria-hidden="true" /> Van {route.van}
+                  </span>
+                  <b>
+                    {route.done}/{route.stops} stops
+                  </b>
+                </div>
+                <progress
+                  className="dispatch-progress"
+                  max={Math.max(1, route.stops)}
+                  value={route.done}
+                  aria-label={route.name + " stops completed"}
+                />
+                {canMove(route, next) && (
+                  <button
+                    type="button"
+                    className="command-control command-small"
+                    onClick={() => move(route, next)}
+                  >
+                    {next === "Complete" ? "Complete route" : "Start route"}
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </>
+            );
+          }}
+        />
+      ) : (
+        <Records
+          title="Route schedule"
+          icon={Route}
+          rows={matching}
+          statuses={["Planned", "On route", "Complete"]}
+          onOpen={(row) => setDialog({ id: row.id })}
+          getName={(row) => row.name}
+          searchText={(row) =>
+            [row.name, row.van, byId(db.people, row.sellerId)?.name].join(" ")
+          }
+          columns={[
+            [
+              "Route",
+              (row) => <Record title={row.name} detail={dateLabel(row.date)} />,
+            ],
+            ["Vehicle", (row) => "Van " + row.van],
+            ["Seller", (row) => byId(db.people, row.sellerId)?.name],
+            ["Stops", (row) => row.done + " / " + row.stops],
+            [
+              "Status",
+              (row) => <Status key="route-status">{row.status}</Status>,
+            ],
+          ]}
+        />
+      )}
+      {dialog?.completion && row && (
+        <Modal
+          title="Complete route?"
+          description={row.name + " · Van " + row.van}
+          close={close}
+        >
+          <Form
+            cancel={close}
+            verb="Complete route"
+            submit={() => {
+              if (transitionRoute(db, row, "Complete", commit)) close();
+            }}
+          >
+            <p className="muted">
+              Completing the route sends it to settlement.
+            </p>
+          </Form>
+        </Modal>
+      )}
       {(dialog === "new" || dialog?.edit) && (
         <RouteForm row={row} db={db} commit={commit} close={close} />
       )}
-      {row && !dialog.edit && (
+      {row && !dialog.edit && !dialog.completion && (
         <RouteDetail
           row={row}
           db={db}

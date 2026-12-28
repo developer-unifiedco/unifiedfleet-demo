@@ -9,6 +9,17 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxItemIndicator,
+  ComboboxList,
+  ComboboxTrigger,
+  ComboboxValue,
+} from "@ui-sdk/react/combobox";
 import { Input } from "@ui-sdk/react/input";
 import {
   Select,
@@ -56,11 +67,28 @@ export function Dropdown({
   icon: Icon,
   placeholder = "Choose an option",
   showLabel = false,
+  searchable = false,
   className = "",
 }) {
   const items = options.map((option) =>
     typeof option === "string" ? { value: option, label: option } : option,
   );
+  if (searchable || items.length > 12) {
+    return (
+      <SearchDropdown
+        {...{
+          label,
+          items,
+          value,
+          onChange,
+          Icon,
+          placeholder,
+          showLabel,
+          className,
+        }}
+      />
+    );
+  }
   return (
     <Select
       items={items}
@@ -98,6 +126,91 @@ export function Dropdown({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+function SearchDropdown({
+  label,
+  items,
+  value,
+  onChange,
+  Icon,
+  placeholder,
+  showLabel,
+  className,
+}) {
+  const [anchor, setAnchor] = useState(null);
+  const [query, setQuery] = useState("");
+  const id = useId();
+  return (
+    <Combobox
+      value={value || null}
+      onValueChange={onChange}
+      itemToLabel={(id) => items.find((item) => item.value === id)?.label ?? id}
+      query={query}
+      onQueryChange={setQuery}
+      onOpenChange={(open) => {
+        if (open) setQuery("");
+      }}
+      onOpenChangeComplete={(open) => {
+        if (!open && document.activeElement === document.body) anchor?.focus();
+      }}
+    >
+      {showLabel && (
+        <span className="styled-label" id={id}>
+          {label}
+        </span>
+      )}
+      <ComboboxTrigger
+        ref={setAnchor}
+        aria-labelledby={showLabel ? id : undefined}
+        aria-label={showLabel ? undefined : label}
+        className={`styled-trigger ${className}`}
+        disabled={!items.length}
+      >
+        {Icon && <Icon size={15} aria-hidden="true" />}
+        <ComboboxValue>{(state) => state.label || placeholder}</ComboboxValue>
+        <ChevronDown
+          size={14}
+          aria-hidden="true"
+          className="dropdown-chevron"
+        />
+      </ComboboxTrigger>
+      <ComboboxContent
+        anchor={anchor}
+        className="styled-popup styled-search-popup"
+        sideOffset={6}
+        align="start"
+      >
+        <div className="styled-search-input">
+          <Search size={15} aria-hidden="true" />
+          <ComboboxInput
+            autoFocus
+            aria-label={"Search " + label.toLowerCase()}
+            placeholder="Search…"
+          />
+        </div>
+        <ComboboxEmpty className="styled-search-empty">
+          No matching options.
+        </ComboboxEmpty>
+        <ComboboxList>
+          {items.map((item) => (
+            <ComboboxItem
+              key={item.value}
+              value={item.value}
+              label={item.label}
+              disabled={item.disabled}
+              className="styled-option"
+            >
+              <span>{item.label}</span>
+              <ComboboxItemIndicator>
+                <Check size={15} aria-hidden="true" />
+              </ComboboxItemIndicator>
+            </ComboboxItem>
+          ))}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   );
 }
 
@@ -370,16 +483,24 @@ export function Records({
   );
 }
 
-export function Modal({ title, description, close, children }) {
+export function Modal({
+  title,
+  description,
+  close,
+  children,
+  variant = "center",
+}) {
+  const [open, setOpen] = useState(true);
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
+      open={open}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(next) => {
+        if (!next) close();
       }}
     >
       <DialogBackdrop className="admin-backdrop" />
-      <DialogContent className="admin-modal">
+      <DialogContent className={"admin-modal command-modal-" + variant}>
         <div className="admin-modal-head">
           <div>
             <DialogTitle>{title}</DialogTitle>
