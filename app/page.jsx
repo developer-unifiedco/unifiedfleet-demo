@@ -44,6 +44,7 @@ import { OrbitSwitch } from "./components/DashboardPreferences";
 import Module from "./modules";
 import { InvoiceDetail, InvoiceForm, ReceiptForm } from "./modules/Sales";
 import {
+  addDays,
   byId,
   cashForRoute,
   customerName,
@@ -138,12 +139,6 @@ function navigateToPage(id) {
   window.location.hash = id;
 }
 
-function relativeDate(date, days) {
-  const adjusted = new Date(date + "T00:00:00Z");
-  adjusted.setUTCDate(adjusted.getUTCDate() + days);
-  return adjusted.toISOString().slice(0, 10);
-}
-
 function dashboardRoutes(db) {
   return db.routes
     .filter((row) => row.date === db.settings.date)
@@ -174,7 +169,7 @@ function Overview({
   const totals = report(db, (row) => accepts(row) && row.date === date);
   const prior = report(
     db,
-    (row) => accepts(row) && row.date === relativeDate(date, -1),
+    (row) => accepts(row) && row.date === addDays(date, -1),
   );
   const invoices = db.invoices
     .filter((row) => accepts(row) && row.date === date)
@@ -199,7 +194,7 @@ function Overview({
     ? Math.min(100, (totals.collected / totals.sales) * 100)
     : 0;
   const days = Array.from({ length: 7 }, (_, index) => {
-    const current = relativeDate(date, index - 6);
+    const current = addDays(date, index - 6);
     return {
       label: new Intl.DateTimeFormat("en-IN", {
         weekday: "short",
@@ -208,7 +203,7 @@ function Overview({
       value: report(db, (row) => accepts(row) && row.date === current).sales,
       previous: report(
         db,
-        (row) => accepts(row) && row.date === relativeDate(current, -7),
+        (row) => accepts(row) && row.date === addDays(current, -7),
       ).sales,
     };
   });

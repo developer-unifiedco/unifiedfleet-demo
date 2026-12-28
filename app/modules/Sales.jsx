@@ -30,6 +30,7 @@ import {
   activeLoads,
   adjustVan,
   balance,
+  addDays,
   byId,
   credited,
   csv,
@@ -53,11 +54,6 @@ import {
 const lineTemplate = (id) => ({ id, productId: "", qty: 1, discount: 0 });
 const invoicesOutstanding = (db) =>
   db.invoices.filter((invoice) => balance(db, invoice) > 0);
-const newDate = (date, days) => {
-  const result = new Date(date + "T00:00:00Z");
-  result.setUTCDate(result.getUTCDate() + days);
-  return result.toISOString().slice(0, 10);
-};
 
 export function InvoiceForm({
   db,
@@ -214,7 +210,7 @@ export function InvoiceForm({
       routeId: route.id,
       van: route.van,
       date: db.settings.date,
-      due: newDate(db.settings.date, customer.term),
+      due: addDays(db.settings.date, customer.term),
       lines: invoiceLines,
       total,
     };

@@ -7,7 +7,6 @@ export const moduleKeys = menuItems
   .slice(1)
   .filter(([name]) => name !== "Users & roles")
   .map(([name]) => slug(name));
-export const DEMO_DATE = "2026-11-25";
 export const paymentMethods = ["Cash", "UPI", "Bank transfer", "Card"];
 export const idFor = (rows, prefix) =>
   prefix +
@@ -32,7 +31,30 @@ export const dateLabel = (value) =>
       }).format(new Date(value + "T00:00:00Z"))
     : "—";
 
-export function seedWorkspace() {
+const businessDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function demoBusinessDate(now = new Date()) {
+  const parts = Object.fromEntries(
+    businessDateFormatter.formatToParts(now).map(({ type, value }) => [
+      type,
+      value,
+    ]),
+  );
+  return [parts.year, parts.month, parts.day].join("-");
+}
+
+export function addDays(date, days) {
+  const result = new Date(date + "T00:00:00Z");
+  result.setUTCDate(result.getUTCDate() + days);
+  return result.toISOString().slice(0, 10);
+}
+
+export function seedWorkspace(date = demoBusinessDate()) {
   const shared = [
     {
       id: "03",
@@ -68,7 +90,7 @@ export function seedWorkspace() {
       name: "UnifiedFleet",
       depot: "Bengaluru depot",
       address: "Domlur, Bengaluru, Karnataka",
-      date: DEMO_DATE,
+      date,
     },
     people: [
       {
@@ -99,7 +121,7 @@ export function seedWorkspace() {
       name: r.name,
       van: r.van,
       sellerId: "EMP-00" + (i + 1),
-      date: DEMO_DATE,
+      date,
       stops: r.stops,
       done: r.done,
       status: i === 2 ? "Complete" : "On route",
@@ -157,28 +179,28 @@ export function seedWorkspace() {
         productId: "PRD-001",
         batch: "MW-2611",
         quantity: 400,
-        expiry: "2027-05-15",
+        expiry: addDays(date, 171),
       },
       {
         id: "LOT-002",
         productId: "PRD-002",
         batch: "MJ-2610",
         quantity: 180,
-        expiry: "2027-01-18",
+        expiry: addDays(date, 54),
       },
       {
         id: "LOT-003",
         productId: "PRD-003",
         batch: "SW-2609",
         quantity: 96,
-        expiry: "2027-03-12",
+        expiry: addDays(date, 107),
       },
       {
         id: "LOT-004",
         productId: "PRD-004",
         batch: "BC-2610",
         quantity: 24,
-        expiry: "2026-12-16",
+        expiry: addDays(date, 21),
       },
     ],
     stock: [
@@ -195,7 +217,7 @@ export function seedWorkspace() {
         lotId: "LOT-001",
         productId: "PRD-001",
         dispatch: 20,
-        date: DEMO_DATE,
+        date,
         status: "In transit",
       },
       {
@@ -205,7 +227,7 @@ export function seedWorkspace() {
         productId: "PRD-002",
         dispatch: 16,
         received: 16,
-        date: DEMO_DATE,
+        date,
         status: "Confirmed",
       },
     ],
@@ -267,8 +289,8 @@ export function seedWorkspace() {
         customerId: "CUS-001",
         routeId: "R01",
         van: "03",
-        date: DEMO_DATE,
-        due: DEMO_DATE,
+        date,
+        due: date,
         lines: [
           {
             productId: "PRD-001",
@@ -285,8 +307,8 @@ export function seedWorkspace() {
         customerId: "CUS-002",
         routeId: "R02",
         van: "07",
-        date: DEMO_DATE,
-        due: "2026-12-09",
+        date,
+        due: addDays(date, 14),
         lines: [
           {
             productId: "PRD-002",
@@ -303,8 +325,8 @@ export function seedWorkspace() {
         customerId: "CUS-003",
         routeId: "R03",
         van: "12",
-        date: DEMO_DATE,
-        due: "2026-12-09",
+        date,
+        due: addDays(date, 14),
         lines: [
           {
             productId: "PRD-003",
@@ -324,7 +346,7 @@ export function seedWorkspace() {
         routeId: "R01",
         method: "UPI",
         amount: 52800,
-        date: DEMO_DATE,
+        date,
       },
       {
         id: "REC-002",
@@ -332,7 +354,7 @@ export function seedWorkspace() {
         routeId: "R02",
         method: "Cash",
         amount: 34800,
-        date: DEMO_DATE,
+        date,
       },
       {
         id: "REC-003",
@@ -340,7 +362,7 @@ export function seedWorkspace() {
         routeId: "R03",
         method: "Cash",
         amount: 10600,
-        date: DEMO_DATE,
+        date,
       },
     ],
     returns: [],
@@ -350,7 +372,7 @@ export function seedWorkspace() {
         id: "SET-001",
         routeId: "R02",
         van: "07",
-        date: DEMO_DATE,
+        date,
         status: "Needs review",
         countedCash: 33600,
         expectedCash: 34800,
@@ -360,7 +382,7 @@ export function seedWorkspace() {
         id: "SET-002",
         routeId: "R03",
         van: "12",
-        date: DEMO_DATE,
+        date,
         status: "Pending",
       },
     ],
